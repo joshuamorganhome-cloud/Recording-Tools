@@ -1,0 +1,357 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Recording Tools</title>
+    <style>
+        :root {
+            --bg-color: #050505; --panel-bg: #111; --border: #2a2a2a;
+            --accent: #00ff66; --text: #e0e0e0; --purple: #a855f7; --blue: #00d4ff;
+        }
+        body, html { margin: 0; padding: 0; height: 100%; background: var(--bg-color); color: var(--text); font-family: 'Inter', sans-serif; overflow: hidden; user-select: none; }
+        
+        #boot-screen {
+            position: fixed; inset: 0; background: #000; z-index: 9999;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            transition: opacity 0.8s ease-out;
+        }
+        .loader { width: 40px; height: 40px; border: 3px solid #333; border-top-color: var(--accent); border-radius: 50%; animation: spin 1s linear infinite; margin-bottom: 15px; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        body.ui-hidden #sidebar, body.ui-hidden #resizer, body.ui-hidden #asset-panel { display: none !important; }
+
+        #sidebar { 
+            position: relative; width: 320px; min-width: 200px; max-width: 500px; height: 100vh; 
+            background: var(--panel-bg); border-right: 2px solid var(--border); 
+            padding: 20px; display: flex; flex-direction: column; gap: 15px; 
+            z-index: 1000; box-sizing: border-box; overflow-y: auto; overflow-x: hidden;
+        }
+
+        #asset-panel {
+            position: fixed; left: -340px; top: 0; width: 320px; height: 100vh; 
+            background: #0a0a0a; border-right: 4px solid var(--purple);
+            z-index: 1100; transition: left 0.3s cubic-bezier(0.4, 0, 0.2, 1); padding: 20px; box-sizing: border-box;
+            overflow-y: auto;
+        }
+        #asset-panel.open { left: 0; }
+        
+        #resizer { width: 6px; cursor: ew-resize; background: transparent; position: absolute; right: 0; top: 0; bottom: 0; z-index: 1001; transition: background 0.2s; }
+        #resizer:hover { background: var(--accent); opacity: 0.5; }
+
+        .card { background: #1a1a1a; border: 1px solid var(--border); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 8px; flex-shrink: 0; }
+        h3 { font-size: 9px; color: #666; text-transform: uppercase; margin: 0; letter-spacing: 1px; }
+        label { font-size: 10px; color: #aaa; margin-top: 4px; }
+        
+        .btn { background: #222; border: 1px solid var(--border); color: #fff; padding: 8px; cursor: pointer; font-size: 11px; font-weight: 600; text-align: center; border-radius: 4px; transition: 0.2s; }
+        .btn:hover { background: #333; }
+        .btn.active { background: var(--blue); color: #000; border: none; }
+        .btn.delete-active { background: #ff4444; color: white; border: none; }
+        .btn.purple { border-color: var(--purple); color: var(--purple); }
+        .btn.recording { background: #ff4444; animation: pulse 1.5s infinite; }
+        @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.6; } 100% { opacity: 1; } }
+
+        #canvas-container { flex-grow: 1; position: relative; background: #000; overflow: hidden; height: 100vh; }
+        #canvas-container.tool-active { cursor: none; }
+        #canvas-container.delete-mode { cursor: crosshair; }
+        
+        #render-canvas { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 10; }
+        #input-overlay { position: absolute; inset: 0; z-index: 80; touch-action: none; }
+
+        .draggable-media { position: absolute; z-index: 500; background: transparent; transition: transform 0.2s; }
+        .draggable-media.unlocked { z-index: 900; cursor: grab; border: 2px dashed #fff !important; }
+        
+        #facecam-box { width: 240px; height: 135px; top: 20px; right: 20px; border-radius: 12px; border: 3px solid var(--purple); background: #000; overflow: hidden; display: none; }
+
+        #social-overlay-btn {
+            position: absolute; top: 20px; left: 50%; transform: translateX(-50%);
+            z-index: 500; padding: 10px 24px; border-radius: 50px; font-weight: 800; text-decoration: none; color: white;
+            display: none; align-items: center; justify-content: center; box-shadow: 0 4px 20px rgba(0,0,0,0.6); font-size: 14px;
+        }
+
+        input[type="text"] { background: #000; border: 1px solid var(--border); color: #fff; padding: 6px; border-radius: 4px; font-size: 11px; outline: none; }
+        input[type="range"] { width: 100%; height: 4px; background: #333; border-radius: 2px; appearance: none; outline: none; }
+        input[type="range"]::-webkit-slider-thumb { appearance: none; width: 12px; height: 12px; background: var(--accent); border-radius: 50%; cursor: pointer; }
+    </style>
+</head>
+<body>
+
+<div id="boot-screen"><div class="loader"></div></div>
+
+<div style="display: flex; height: 100vh;">
+    <aside id="sidebar">
+        <div id="resizer"></div>
+        <h2 style="color: var(--accent); margin:0;">Recording Tools</h2>
+        
+        <div class="card">
+            <h3>Capture Tools</h3>
+            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:5px;">
+                <button class="btn" onclick="takeScreenshot()">📸 Photo</button>
+                <button class="btn" id="btn-record" onclick="toggleRecording()">⏺ Record</button>
+            </div>
+            <button class="btn purple" onclick="toggleTabShare()">📺 Share Tab Source</button>
+        </div>
+
+        <div class="card">
+            <h3>Social Link</h3>
+            <input type="text" id="social-url" placeholder="twitch.tv/username">
+            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:5px;">
+                <button class="btn" onclick="setSocial('twitch')">Twitch</button>
+                <button class="btn" onclick="setSocial('youtube')">YouTube</button>
+            </div>
+            <button class="btn purple" onclick="toggleSocial()">Toggle Visible</button>
+            <button class="btn" id="btn-social-lock" onclick="toggleSocialLock()">🔓 Unlock to Drag</button>
+        </div>
+
+        <div class="card">
+            <h3>Paint Tool</h3>
+            <button class="btn" id="btn-paint">Enable Paint</button>
+            <label>Color</label>
+            <input type="color" id="paint-color" value="#ff003c" style="width:100%; border:none; height:25px; background:none;">
+            <label>Brush Size</label>
+            <input type="range" id="paint-size" min="2" max="100" value="15">
+        </div>
+
+        <div class="card">
+            <h3>Laser Tool</h3>
+            <button class="btn" id="btn-pointer">Enable Laser</button>
+            <label>Color</label>
+            <input type="color" id="laser-color" value="#00ff66" style="width:100%; border:none; height:25px; background:none;">
+            <label>Laser Size</label>
+            <input type="range" id="laser-size" min="5" max="100" value="20">
+        </div>
+
+        <div class="card">
+            <h3>Facecam</h3>
+            <button class="btn" onclick="toggleFacecam()">Toggle Camera</button>
+            <button class="btn" id="btn-cam-lock" onclick="toggleCamLock()">🔓 Unlock to Drag</button>
+            <label>Scale</label>
+            <input type="range" id="cam-size-slider" min="100" max="800" value="240">
+        </div>
+
+        <button class="btn purple" style="margin-top:auto;" onclick="toggleAssetPanel()">📁 Assets Manager</button>
+    </aside>
+
+    <div id="asset-panel">
+        <div onclick="toggleAssetPanel()" style="cursor:pointer; color:#666; font-size:10px; text-align:right; margin-bottom: 10px;">[ CLOSE ]</div>
+        <h2 style="color: var(--purple); margin-top:0;">Asset Manager</h2>
+        
+        <div class="card">
+            <h3>Add Images</h3>
+            <input id="asset-up" type="file" accept="image/*" style="display:none">
+            <label for="asset-up" class="btn purple" style="display:block; cursor:pointer;">+ Upload Image</label>
+            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:5px;">
+                <button class="btn" id="btn-asset-lock" onclick="toggleAssetLock()">🔓 Unlock Assets</button>
+                <button class="btn" id="btn-asset-delete" onclick="toggleDeleteMode()">🗑 Delete Mode</button>
+            </div>
+            <label>Asset Scale</label>
+            <input type="range" id="asset-scale" min="50" max="1000" value="300">
+        </div>
+
+        <div id="media-list" style="margin-top: 20px; display: flex; flex-direction: column; gap: 10px;"></div>
+    </div>
+
+    <div id="canvas-container">
+        <canvas id="render-canvas"></canvas>
+        <a id="social-overlay-btn" href="#" target="_blank">FOLLOW</a>
+        <div id="input-overlay"></div>
+        
+        <video id="hidden-tab" autoplay playsinline style="display:none;"></video>
+        <video id="hidden-cam" autoplay muted playsinline style="display:none;"></video>
+
+        <div id="facecam-box" class="draggable-media">
+            <div style="width:100%; height:100%; background:#111;"></div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const canvas = document.getElementById('render-canvas'), ctx = canvas.getContext('2d');
+    const tabVid = document.getElementById('hidden-tab'), camVid = document.getElementById('hidden-cam');
+    const faceBox = document.getElementById('facecam-box'), socialBtn = document.getElementById('social-overlay-btn');
+    const canvasCont = document.getElementById('canvas-container'), assetPanel = document.getElementById('asset-panel');
+    
+    let isPaint = false, isPointer = false, paintPaths = [], mousePos = { x: 0, y: 0 };
+    let activeDragEl = null, dragOff = { x: 0, y: 0 }, camUnlocked = false, socialUnlocked = false, assetUnlocked = false, deleteMode = false;
+    let mediaRecorder, recordedChunks = [], isRecording = false;
+    let stageAssets = [];
+
+    // RESIZER
+    document.getElementById('resizer').onmousedown = () => {
+        const move = (e) => { if(e.clientX > 200 && e.clientX < 500) sidebar.style.width = e.clientX + 'px'; };
+        const up = () => { document.removeEventListener('mousemove', move); document.removeEventListener('mouseup', up); };
+        document.addEventListener('mousemove', move); document.addEventListener('mouseup', up);
+    };
+
+    // ASSET LOGIC
+    function toggleAssetPanel() { assetPanel.classList.toggle('open'); }
+    function toggleAssetLock() {
+        assetUnlocked = !assetUnlocked;
+        document.getElementById('btn-asset-lock').innerText = assetUnlocked ? "🔒 Lock Assets" : "🔓 Unlock Assets";
+    }
+    function toggleDeleteMode() {
+        deleteMode = !deleteMode;
+        document.getElementById('btn-asset-delete').classList.toggle('delete-active', deleteMode);
+        canvasCont.classList.toggle('delete-mode', deleteMode);
+    }
+
+    document.getElementById('asset-up').onchange = (e) => {
+        const file = e.target.files[0];
+        if(!file) return;
+        const reader = new FileReader();
+        reader.onload = (event) => {
+            const row = document.createElement('div');
+            row.className = 'card'; row.style.fontSize = '10px';
+            row.innerHTML = `<span>${file.name}</span><button class="btn purple">Add to Stage</button>`;
+            row.querySelector('button').onclick = () => {
+                const img = new Image();
+                img.src = event.target.result;
+                stageAssets.push({ id: Date.now(), img, x: 100, y: 100, w: 300, h: 300 });
+            };
+            document.getElementById('media-list').appendChild(row);
+        };
+        reader.readAsDataURL(file);
+    };
+
+    // SOCIAL / CAM / RECORDING
+    function toggleSocial() { socialBtn.style.display = socialBtn.style.display === 'flex' ? 'none' : 'flex'; }
+    function setSocial(p) {
+        const val = document.getElementById('social-url').value;
+        socialBtn.href = val.startsWith('http') ? val : 'https://' + val;
+        socialBtn.style.background = p === 'twitch' ? '#9146FF' : '#FF0000';
+        socialBtn.innerText = p === 'twitch' ? 'WATCH ON TWITCH' : 'SUBSCRIBE ON YOUTUBE';
+    }
+    function toggleSocialLock() {
+        socialUnlocked = !socialUnlocked;
+        socialBtn.classList.toggle('unlocked', socialUnlocked);
+    }
+    function toggleCamLock() {
+        camUnlocked = !camUnlocked;
+        faceBox.classList.toggle('unlocked', camUnlocked);
+    }
+    async function toggleTabShare() {
+        if (!tabVid.srcObject) tabVid.srcObject = await navigator.mediaDevices.getDisplayMedia({ video: true });
+        else { tabVid.srcObject.getTracks().forEach(t => t.stop()); tabVid.srcObject = null; }
+    }
+    async function toggleFacecam() {
+        if(!camVid.srcObject) { camVid.srcObject = await navigator.mediaDevices.getUserMedia({ video: true }); faceBox.style.display = 'block'; }
+        else { camVid.srcObject.getTracks().forEach(t => t.stop()); camVid.srcObject = null; faceBox.style.display = 'none'; }
+    }
+
+    function takeScreenshot() {
+        const link = document.createElement('a'); link.download = `snap-${Date.now()}.png`;
+        link.href = canvas.toDataURL('image/png'); link.click();
+    }
+
+    function toggleRecording() {
+        if (!isRecording) {
+            mediaRecorder = new MediaRecorder(canvas.captureStream(60));
+            recordedChunks = [];
+            mediaRecorder.ondataavailable = e => recordedChunks.push(e.data);
+            mediaRecorder.onstop = () => {
+                const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(recordedChunks)); a.download = 'record.webm'; a.click();
+            };
+            mediaRecorder.start(); isRecording = true; document.getElementById('btn-record').classList.add('recording');
+        } else { mediaRecorder.stop(); isRecording = false; document.getElementById('btn-record').classList.remove('recording'); }
+    }
+
+    // MAIN RENDER
+    function render() {
+        requestAnimationFrame(render);
+        if (canvas.width !== canvas.clientWidth) { canvas.width = canvas.clientWidth; canvas.height = canvas.clientHeight; }
+        ctx.fillStyle = '#000'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        if (tabVid.srcObject) ctx.drawImage(tabVid, 0, 0, canvas.width, canvas.height);
+
+        stageAssets.forEach(asset => {
+            ctx.drawImage(asset.img, asset.x, asset.y, asset.w, asset.h);
+            if(assetUnlocked) { ctx.strokeStyle = "white"; ctx.setLineDash([5, 5]); ctx.strokeRect(asset.x, asset.y, asset.w, asset.h); ctx.setLineDash([]); }
+            if(deleteMode) { ctx.strokeStyle = "#ff4444"; ctx.lineWidth = 2; ctx.strokeRect(asset.x, asset.y, asset.w, asset.h); }
+        });
+
+        if (camVid.srcObject && faceBox.style.display !== 'none') {
+            const rect = faceBox.getBoundingClientRect();
+            const cont = canvasCont.getBoundingClientRect();
+            ctx.drawImage(camVid, rect.left - cont.left, rect.top - cont.top, rect.width, rect.height);
+        }
+
+        const now = Date.now();
+        paintPaths = paintPaths.filter(p => now - p.startTime < 4000);
+        paintPaths.forEach(p => {
+            ctx.globalAlpha = Math.max(0, 1 - (now - p.startTime)/4000);
+            ctx.strokeStyle = p.color; ctx.lineWidth = p.size; ctx.lineCap = 'round';
+            ctx.beginPath(); p.points.forEach((pt, i) => i === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y)); ctx.stroke();
+        });
+        ctx.globalAlpha = 1.0;
+
+        if (isPaint) {
+            const pSize = document.getElementById('paint-size').value;
+            ctx.strokeStyle = "white"; ctx.beginPath(); ctx.arc(mousePos.x, mousePos.y, pSize/2, 0, Math.PI*2); ctx.stroke();
+            ctx.fillStyle = document.getElementById('paint-color').value; ctx.globalAlpha = 0.5; ctx.fill(); ctx.globalAlpha = 1.0;
+        } else if (isPointer) {
+            const lSize = document.getElementById('laser-size').value;
+            const lColor = document.getElementById('laser-color').value;
+            ctx.shadowBlur = 15; ctx.shadowColor = lColor; ctx.fillStyle = lColor;
+            ctx.beginPath(); ctx.arc(mousePos.x, mousePos.y, lSize/2, 0, Math.PI*2); ctx.fill();
+            ctx.shadowBlur = 0; ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(mousePos.x, mousePos.y, lSize/5, 0, Math.PI*2); ctx.fill();
+        }
+    }
+
+    // INTERACTION
+    window.onmousedown = (e) => {
+        if(camUnlocked && e.target.closest('#facecam-box')) { activeDragEl = faceBox; dragOff = { x: e.clientX - faceBox.offsetLeft, y: e.clientY - faceBox.offsetTop }; }
+        if(socialUnlocked && e.target === socialBtn) { activeDragEl = socialBtn; dragOff = { x: e.clientX - socialBtn.offsetLeft, y: e.clientY - socialBtn.offsetTop }; }
+        
+        const rect = canvasCont.getBoundingClientRect();
+        const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+
+        if(deleteMode || assetUnlocked) {
+            for(let i = stageAssets.length - 1; i >= 0; i--) {
+                const asset = stageAssets[i];
+                if(mx > asset.x && mx < asset.x + asset.w && my > asset.y && my < asset.y + asset.h) {
+                    if(deleteMode) { stageAssets.splice(i, 1); return; }
+                    if(assetUnlocked) { activeDragEl = asset; dragOff = { x: mx - asset.x, y: my - asset.y }; return; }
+                }
+            }
+        }
+    };
+
+    window.onmousemove = (e) => {
+        const rect = canvasCont.getBoundingClientRect();
+        mousePos = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+        if (activeDragEl) {
+            if(activeDragEl.img) {
+                activeDragEl.x = mousePos.x - dragOff.x; activeDragEl.y = mousePos.y - dragOff.y;
+                activeDragEl.w = parseInt(document.getElementById('asset-scale').value);
+                activeDragEl.h = (activeDragEl.w * activeDragEl.img.height) / activeDragEl.img.width;
+            } else {
+                activeDragEl.style.left = (e.clientX - dragOff.x) + 'px';
+                activeDragEl.style.top = (e.clientY - dragOff.y) + 'px';
+            }
+        }
+        if (isPaint && e.buttons === 1) paintPaths[paintPaths.length-1]?.points.push({...mousePos});
+    };
+    window.onmouseup = () => activeDragEl = null;
+
+    document.getElementById('input-overlay').onpointerdown = () => {
+        if(isPaint) paintPaths.push({ points:[{...mousePos}], color: document.getElementById('paint-color').value, size: document.getElementById('paint-size').value, startTime: Date.now() });
+    };
+
+    document.getElementById('btn-paint').onclick = () => { isPaint = !isPaint; isPointer = false; canvasCont.classList.toggle('tool-active', isPaint || isPointer); };
+    document.getElementById('btn-pointer').onclick = () => { isPointer = !isPointer; isPaint = false; canvasCont.classList.toggle('tool-active', isPaint || isPointer); };
+    document.getElementById('cam-size-slider').oninput = (e) => { faceBox.style.width = e.target.value + 'px'; faceBox.style.height = (e.target.value * 0.56) + 'px'; };
+
+    window.addEventListener('keydown', (e) => {
+        // Disable UI toggle 'H' and Clear Paint 'L' if user is currently typing in an input
+        if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+        
+        if (e.key.toLowerCase() === 'h') document.body.classList.toggle('ui-hidden');
+        if (e.key.toLowerCase() === 'l') paintPaths = [];
+    });
+
+    window.addEventListener('load', () => setTimeout(() => document.getElementById('boot-screen').style.display = 'none', 1000));
+    render();
+</script>
+</body>
+</html>
